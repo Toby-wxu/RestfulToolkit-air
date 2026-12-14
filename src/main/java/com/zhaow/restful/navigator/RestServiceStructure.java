@@ -114,7 +114,12 @@ public class RestServiceStructure {
     @NotNull
     public List<RestServiceItem> getSelectedServices() {
         List<RestServiceItem> result = new ArrayList<>();
-        for (TreePath path : myTree.getSelectionPaths()) {
+        // JTree returns null, not an empty array, when nothing is selected.
+        TreePath[] paths = myTree.getSelectionPaths();
+        if (paths == null) {
+            return result;
+        }
+        for (TreePath path : paths) {
             if (path != null && path.getLastPathComponent() instanceof ServiceNode) {
                 result.add(((ServiceNode) path.getLastPathComponent()).item);
             }
