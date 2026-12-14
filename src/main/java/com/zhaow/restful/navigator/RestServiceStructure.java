@@ -1,7 +1,6 @@
 package com.zhaow.restful.navigator;
 
 
-import com.intellij.icons.AllIcons;
 import com.intellij.lang.java.JavaLanguage;
 import com.intellij.openapi.Disposable;
 import com.intellij.openapi.application.ModalityState;
@@ -15,16 +14,17 @@ import com.intellij.ui.ColoredTreeCellRenderer;
 import com.intellij.ui.SimpleTextAttributes;
 import com.intellij.ui.treeStructure.SimpleTree;
 import com.intellij.util.OpenSourceUtil;
+import com.intellij.util.ui.JBUI;
 import com.intellij.util.concurrency.AppExecutorUtil;
 import com.intellij.util.concurrency.Invoker;
 import com.intellij.util.concurrency.InvokerSupplier;
+import com.zhaow.restful.common.HttpMethodBadge;
 import com.zhaow.restful.common.KtFunctionHelper;
 import com.zhaow.restful.common.PsiMethodHelper;
 import com.zhaow.restful.common.ToolkitIcons;
 import com.zhaow.restful.method.HttpMethod;
 import com.zhaow.restful.navigation.action.RestServiceItem;
 import org.jetbrains.annotations.NotNull;
-import org.jetbrains.kotlin.idea.KotlinLanguage;
 import org.jetbrains.kotlin.psi.KtNamedFunction;
 
 import javax.swing.tree.TreeModel;
@@ -35,6 +35,8 @@ import java.awt.event.KeyAdapter;
 import java.awt.event.KeyEvent;
 import java.util.ArrayList;
 import java.util.List;
+
+import static com.zhaow.utils.RestfulToolkitBundle.message;
 
 /**
  * Backing model of the Services tree.
@@ -90,6 +92,7 @@ public class RestServiceStructure {
         ReadAction.nonBlocking(this::scanServiceProjects)
                 .coalesceBy(this, myProject)
                 .expireWith(myProject)
+                .withDocumentsCommitted(myProject)
                 .inSmartMode(myProject)
                 .finishOnUiThread(ModalityState.defaultModalityState(), this::updateProjects)
                 .submit(AppExecutorUtil.getAppExecutorService());
@@ -104,7 +107,7 @@ public class RestServiceStructure {
         myModel.setModules(projects);
         myAsyncModel.treeStructureChanged(new TreePath(myModel.getRoot()));
         if (projects.isEmpty()) {
-            myRestServiceDetail.resetRequestTabbedPane();
+            resetDetail();
         }
     }
 
@@ -208,7 +211,7 @@ public class RestServiceStructure {
     public void resetDetail() {
         myRestServiceDetail.resetRequestTabbedPane();
         myRestServiceDetail.setMethodValue(HttpMethod.GET.name());
-        myRestServiceDetail.setUrlValue("URL");
+        myRestServiceDetail.setUrlValue("");
         myRestServiceDetail.initTab();
     }
 
@@ -324,14 +327,13 @@ public class RestServiceStructure {
             myListeners.remove(l);
         }
 
-        String rootLabel() {
-            return myServiceCount > 0 ? String.format("Found %d services ", myServiceCount) : null;
-        }
     }
 
     // ---------------------------------------------------------------- renderer
 
     private final class ServiceRenderer extends ColoredTreeCellRenderer {
+        private final HttpMethodBadge badge = new HttpMethodBadge();
+
         @Override
         public void customizeCellRenderer(@NotNull javax.swing.JTree tree,
                                           Object value,
@@ -340,26 +342,27 @@ public class RestServiceStructure {
                                           boolean leaf,
                                           int row,
                                           boolean hasFocus) {
+            setToolTipText(null);
+            setIconTextGap(JBUI.scale(9));
             if (value instanceof RootNode) {
-                String label = myModel.rootLabel();
-                append(label == null ? "No services" : label, SimpleTextAttributes.REGULAR_BOLD_ATTRIBUTES);
-                setIcon(AllIcons.Nodes.ModuleGroup);
+                append(message("toolkit.navigator.endpoints"), SimpleTextAttributes.REGULAR_BOLD_ATTRIBUTES);
+                append("  " + myModel.myServiceCount, SimpleTextAttributes.GRAYED_ATTRIBUTES);
+                setIcon(ToolkitIcons.SERVICE);
                 return;
             }
-            if (value instanceof ModuleNode) {
-                append(((ModuleNode) value).project.getModuleName(), SimpleTextAttributes.REGULAR_BOLD_ATTRIBUTES);
+            if (value instanceof ModuleNode node) {
+                append(node.project.getModuleName(), SimpleTextAttributes.REGULAR_BOLD_ATTRIBUTES);
+                append("  " + node.project.serviceItems.size(), SimpleTextAttributes.GRAYED_ATTRIBUTES);
                 setIcon(ToolkitIcons.MODULE);
                 return;
             }
-            if (value instanceof ServiceNode) {
-                RestServiceItem item = ((ServiceNode) value).item;
+            if (value instanceof ServiceNode node) {
+                RestServiceItem item = node.item;
+                badge.setMethod(item.getMethod(), selected);
+                setIcon(badge);
                 append(item.getName(), SimpleTextAttributes.REGULAR_ATTRIBUTES);
-                setIcon(ToolkitIcons.METHOD.get(item.getMethod()));
-                String location = item.getPresentation() == null
-                        ? null : item.getPresentation().getLocationString();
-                if (location != null) {
-                    setToolTipText(location);
-                }
+                var presentation = item.getPresentation();
+                if (presentation != null) setToolTipText(presentation.getLocationString());
             }
         }
     }

@@ -7,6 +7,10 @@ import com.intellij.ide.util.gotoByName.ChooseByNameItemProvider;
 import com.intellij.ide.util.gotoByName.ChooseByNameModel;
 import com.intellij.ide.util.gotoByName.ChooseByNamePopup;
 import com.intellij.openapi.actionSystem.AnActionEvent;
+import com.intellij.openapi.application.ModalityState;
+import com.intellij.openapi.application.ReadAction;
+import com.intellij.util.concurrency.AppExecutorUtil;
+import com.zhaow.restful.common.EndpointCatalog;
 import com.intellij.openapi.actionSystem.CommonDataKeys;
 import com.intellij.openapi.fileEditor.ex.FileEditorManagerEx;
 import com.intellij.openapi.ide.CopyPasteManager;
@@ -15,9 +19,6 @@ import com.intellij.openapi.module.ModuleManager;
 import com.intellij.openapi.project.DumbAware;
 import com.intellij.openapi.project.Project;
 import com.intellij.openapi.ui.ComboBox;
-import com.intellij.ui.JBColor;
-import com.intellij.util.ui.JBUI;
-import com.intellij.util.ui.UIUtil;
 import com.intellij.openapi.util.Pair;
 import com.intellij.psi.PsiElement;
 import com.zhaow.restful.method.HttpMethod;
@@ -31,10 +32,9 @@ import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
 
+import static com.zhaow.utils.RestfulToolkitBundle.message;
 
 public class GotoRequestMappingAction extends GotoActionBase implements DumbAware {
-    private static final String ALL_MODULES = "All Modules";
-    private static final String ALL_METHODS = "All Methods";
     private static final String MODULE_SCOPE_KEY = "GoToRestService.ModuleScope";
     private static final String METHOD_FILTER_KEY = "GoToRestService.MethodFilter";
 
@@ -121,7 +121,7 @@ public class GotoRequestMappingAction extends GotoActionBase implements DumbAwar
                                                    @NotNull Project project) {
         List<HttpMethod> methods = Arrays.asList(HttpMethod.values());
         String[] labels = new String[methods.size() + 1];
-        labels[0] = ALL_METHODS;
+        labels[0] = message("toolkit.goto.methods");
         for (int i = 0; i < methods.size(); i++) {
             labels[i + 1] = methods.get(i).name();
         }
@@ -129,13 +129,9 @@ public class GotoRequestMappingAction extends GotoActionBase implements DumbAwar
         JComboBox<String> selector = model.usesToolbarUi() ? new ComboBox<>(labels) : new JComboBox<>(labels);
         HttpMethod current = persistedMethod(project);
         selector.setSelectedIndex(current == null ? 0 : methods.indexOf(current) + 1);
-        selector.setToolTipText("Show only one HTTP method");
-        applyCompactWidth(selector);
-        selector.getAccessibleContext().setAccessibleName("HTTP method filter");
-        if (model.usesToolbarUi()) {
-            applyToolbarWidth(selector, 112);
-            updateMethodFilterAppearance(selector);
-        }
+        selector.getAccessibleContext().setAccessibleName(message("toolkit.goto.method.hint"));
+        if (model.usesToolbarUi()) RestSearchUi.styleFilter(selector, false);
+        else applyCompactWidth(selector);
 
         selector.addActionListener(event -> {
             int index = selector.getSelectedIndex();
@@ -143,7 +139,7 @@ public class GotoRequestMappingAction extends GotoActionBase implements DumbAwar
             model.setVisibleMethods(method == null ? null : List.of(method));
             PropertiesComponent.getInstance(project)
                     .setValue(METHOD_FILTER_KEY, method == null ? null : method.name());
-            if (model.usesToolbarUi()) updateMethodFilterAppearance(selector);
+            if (model.usesToolbarUi()) RestSearchUi.updateFilterHint(selector, false);
             popup.rebuildList(false);
         });
 
@@ -171,22 +167,6 @@ public class GotoRequestMappingAction extends GotoActionBase implements DumbAwar
         component.setMaximumSize(size);
     }
 
-    private static void applyToolbarWidth(JComponent component, int width) {
-        Dimension size = new Dimension(JBUI.scale(width), Math.max(JBUI.scale(32), component.getPreferredSize().height));
-        component.setPreferredSize(size);
-        component.setMinimumSize(size);
-        component.setMaximumSize(size);
-    }
-
-    private static void updateMethodFilterAppearance(JComboBox<String> selector) {
-        boolean filtered = selector.getSelectedIndex() > 0;
-        selector.setForeground(filtered
-                ? JBColor.namedColor("Link.activeForeground", new JBColor(0x3574F0, 0x6C95EB))
-                : UIUtil.getLabelForeground());
-        selector.setToolTipText(filtered ? "HTTP method: " + selector.getSelectedItem() + "; choose All Methods to clear"
-                : "Show all HTTP methods");
-    }
-
     /**
      * Module drop-down for the popup's tool row. Index 0 means "search the whole project"; the
      * choice is remembered per project so a scoped search survives reopening the popup.
@@ -201,7 +181,7 @@ public class GotoRequestMappingAction extends GotoActionBase implements DumbAwar
         }
 
         String[] labels = new String[modules.size() + 1];
-        labels[0] = ALL_MODULES;
+        labels[0] = message("toolkit.goto.modules");
         for (int i = 0; i < modules.size(); i++) {
             labels[i + 1] = modules.get(i).getName();
         }
@@ -210,20 +190,42 @@ public class GotoRequestMappingAction extends GotoActionBase implements DumbAwar
         Module scope = contributor.getScope();
         int initial = scope == null ? 0 : modules.indexOf(scope) + 1;
         selector.setSelectedIndex(Math.max(initial, 0));
-        selector.setToolTipText("Limit the search to one module");
-        applyCompactWidth(selector);
-        selector.getAccessibleContext().setAccessibleName("Module scope");
-        if (toolbarUi) applyToolbarWidth(selector, 160);
+        selector.getAccessibleContext().setAccessibleName(message("toolkit.goto.module.hint"));
+        if (toolbarUi) RestSearchUi.styleFilter(selector, true);
+        else applyCompactWidth(selector);
 
         selector.addActionListener(event -> {
             int index = selector.getSelectedIndex();
-            Module selected = index <= 0 ? null : modules.get(index - 1);
+            Module selected = index <= 0 ? null : ModuleManager.getInstance(project)
+                    .findModuleByName((String) selector.getSelectedItem());
             contributor.setScope(selected);
+            if (toolbarUi) RestSearchUi.updateFilterHint(selector, true);
             PropertiesComponent.getInstance(project)
                     .setValue(MODULE_SCOPE_KEY, selected == null ? null : selected.getName());
             popup.rebuildList(false);
         });
 
+        // 配置读取留在后台。同步下拉时保留用户刚选的模块，已排除的旧选择退回允许范围。
+        ReadAction.nonBlocking(() -> {
+            var filter = EndpointCatalog.getInstance(project).filter();
+            return modules.stream().filter(m -> !m.isDisposed() && filter.allowsModule(m.getName()))
+                    .map(Module::getName).toList();
+        }).expireWith(popup).expireWith(project).finishOnUiThread(ModalityState.defaultModalityState(), allowed -> {
+            if (popup.checkDisposed() || allowed.size() == modules.size()) return;
+            String selected = selector.getSelectedIndex() > 0 ? (String) selector.getSelectedItem() : null;
+            DefaultComboBoxModel<String> options = new DefaultComboBoxModel<>();
+            options.addElement(labels[0]);
+            allowed.forEach(options::addElement);
+            if (selected != null && allowed.contains(selected)) {
+                options.setSelectedItem(selected);
+            } else if (selected != null) {
+                contributor.setScope(null);
+                PropertiesComponent.getInstance(project).unsetValue(MODULE_SCOPE_KEY);
+                popup.rebuildList(false);
+            }
+            selector.setModel(options);
+            if (toolbarUi) RestSearchUi.updateFilterHint(selector, true);
+        }).submit(AppExecutorUtil.getAppExecutorService());
         return selector;
     }
 

@@ -18,27 +18,23 @@ package com.zhaow.restful.navigation.action;
 import com.intellij.ide.util.gotoByName.ChooseByNameItemProvider;
 import com.intellij.ide.util.gotoByName.ChooseByNameModel;
 import com.intellij.ide.util.gotoByName.ChooseByNamePopup;
+import com.intellij.openapi.actionSystem.IdeActions;
+import com.intellij.openapi.keymap.KeymapUtil;
+import com.intellij.openapi.project.DumbService;
 import com.intellij.openapi.project.Project;
+import com.intellij.psi.PsiDocumentManager;
 import com.intellij.openapi.util.Key;
 import com.intellij.openapi.util.text.StringUtil;
-import com.intellij.ui.JBColor;
 import com.intellij.util.ui.JBUI;
-import com.intellij.util.ui.UIUtil;
 import com.zhaow.utils.ToolkitUtil;
 import org.jetbrains.annotations.NotNull;
 import org.jetbrains.annotations.Nullable;
 
-import javax.swing.JComponent;
-import javax.swing.JPanel;
-import javax.swing.JLabel;
-import javax.swing.SwingConstants;
-import java.awt.BorderLayout;
-import java.awt.Container;
-import java.awt.Component;
-import java.awt.Dimension;
-import java.awt.FlowLayout;
-import java.awt.Font;
+import javax.swing.*;
+import java.awt.*;
 import java.util.List;
+
+import static com.zhaow.utils.RestfulToolkitBundle.message;
 
 public class RestServiceChooseByNamePopup extends ChooseByNamePopup {
   public static final Key<RestServiceChooseByNamePopup> CHOOSE_BY_NAME_POPUP_IN_PROJECT_KEY = new Key<>("ChooseByNamePopup");
@@ -48,7 +44,8 @@ public class RestServiceChooseByNamePopup extends ChooseByNamePopup {
   }
 
   private @NotNull List<JComponent> myToolComponents = List.of();
-  private boolean myToolbarInstalled;
+  private final JLabel resultCount = new JLabel();
+  private RestSearchFooter footer;
 
   private boolean usesToolbarUi() {
     return getModel() instanceof GotoRequestMappingModel model && model.usesToolbarUi();
@@ -64,97 +61,120 @@ public class RestServiceChooseByNamePopup extends ChooseByNamePopup {
 
   @Override
   protected void showTextFieldPanel() {
-    insertIntoToolsRow();
-    if (usesToolbarUi()) {
-      installToolbarLayout();
-    }
+    installToolbar();
     super.showTextFieldPanel();
+    if (myProject == null) return;
+    // 代码刚输入且尚未提交给 PSI 时，首轮查询可能仍读取旧声明，不要求用户再敲一次键。
+    PsiDocumentManager documents = PsiDocumentManager.getInstance(myProject);
+    if (documents.hasUncommitedDocuments()) {
+      documents.performWhenAllCommitted(this::refreshSearch);
+    }
+    myProject.getMessageBus().connect(this).subscribe(DumbService.DUMB_MODE, new DumbService.DumbModeListener() {
+      @Override
+      public void exitDumbMode() {
+        SwingUtilities.invokeLater(RestServiceChooseByNamePopup.this::refreshSearch);
+      }
+    });
+    if (DumbService.isDumb(myProject)) resultCount.setText(message("toolkit.goto.indexing"));
   }
 
-  private void installToolbarLayout() {
-    if (myToolbarInstalled) return;
+  private void refreshSearch() {
+    if (!checkDisposed() && !myProject.isDisposed() && getTextField().isShowing() && !getTrimmedText().isEmpty()) {
+      rebuildList(false);
+    }
+  }
+
+  private void installToolbar() {
+    if (footer != null || myToolComponents.isEmpty()) return;
     Container parent = getTextField().getParent();
-    if (!(parent instanceof JComponent textPanel) || parent.getComponentCount() == 0
-            || !(parent.getComponent(0) instanceof JPanel caption)
+    if (!(parent instanceof JComponent panel) || panel.getComponentCount() == 0
+            || !(panel.getComponent(0) instanceof JPanel caption)
             || !(caption.getLayout() instanceof BorderLayout layout)) return;
 
-    Component title = layout.getLayoutComponent(BorderLayout.WEST);
-    if (title instanceof JLabel label) {
-      label.setFont(UIUtil.getLabelFont().deriveFont(Font.PLAIN));
+    // 平台工具栏有隐藏按钮的占位，独立排列筛选框以免挤压右侧文字。
+    JPanel filters = new JPanel();
+    filters.setOpaque(false);
+    filters.setLayout(new BoxLayout(filters, BoxLayout.X_AXIS));
+    for (JComponent selector : myToolComponents) {
+      if (filters.getComponentCount() > 0) filters.add(Box.createHorizontalStrut(JBUI.scale(6)));
+      filters.add(selector);
     }
-    caption.setBorder(JBUI.Borders.empty(8, 4, 10, 0));
-    caption.setBackground(JBColor.namedColor("Popup.Header.background", UIUtil.getPanelBackground()));
-    textPanel.setBackground(caption.getBackground());
-    textPanel.setBorder(JBUI.Borders.empty(8, 12, 10, 12));
-    // Use a minimum rather than a fixed popup size; long paths and IDE scaling remain usable.
-    Dimension minimum = textPanel.getPreferredSize();
-    textPanel.setMinimumSize(new Dimension(Math.max(JBUI.scale(640), minimum.width), minimum.height));
-    getTextField().setColumns(56);
-    getTextField().getAccessibleContext().setAccessibleName("Search service URL");
-    getTextField().setToolTipText("Search a service URL; use the toolbar to filter modules and HTTP methods");
-    myToolbarInstalled = true;
+    Component tools = layout.getLayoutComponent(BorderLayout.EAST);
+    if (tools != null) caption.remove(tools);
+    caption.add(filters, BorderLayout.EAST);
+    if (!usesToolbarUi() || !(layout.getLayoutComponent(BorderLayout.WEST) instanceof JLabel title)) return;
+
+    RestSearchUi.styleHeader(panel, caption, title, getTextField(), resultCount);
+    footer = new RestSearchFooter(KeymapUtil.getFirstKeyboardShortcutText(IdeActions.ACTION_GOTO_BACK),
+                                  KeymapUtil.getFirstKeyboardShortcutText(IdeActions.ACTION_GOTO_FORWARD));
+    myList.setBorder(JBUI.Borders.empty(6, 0));
+    myList.setVisibleRowCount(10);
+    // 固定的是测量时的最小列宽，垂直列表会填满视口。
+    myList.setFixedCellWidth(JBUI.scale(320));
   }
 
   @Override
   public String getAdText() {
-    if (!usesToolbarUi()) return super.getAdText();
-    Object selected = myList.getSelectedValue();
-    String location = selected instanceof RestServiceItem item ? RestServiceCellRenderer.sourceLocation(item) : "";
-    long count = 0;
-    for (int index = 0; index < myList.getModel().getSize(); index++) {
-      if (myList.getModel().getElementAt(index) instanceof RestServiceItem) count++;
-    }
-    return "<html>" + StringUtil.escapeXmlEntities(location.isEmpty() ? "Select an endpoint" : location)
-            + "<br>↑ ↓ Navigate &nbsp; Enter Go to source &nbsp; Alt ↑ / ↓ History &nbsp; · &nbsp; "
-            + count + " endpoints</html>";
+    return footer == null ? super.getAdText() : null;
   }
 
   @Override
   protected void chosenElementMightChange() {
     super.chosenElementMightChange();
-    updateToolbarFooter();
+    if (footer != null) footer.setSource(selectedLocation());
+  }
+
+  private String selectedLocation() {
+    return myList.getSelectedValue() instanceof RestServiceItem item ? RestServiceCellRenderer.sourceLocation(item) : "";
+  }
+
+  @Override
+  protected void hideList() {
+    super.hideList();
+    if (footer != null) {
+      resultCount.setText(getTrimmedText().isEmpty() ? "" :
+              DumbService.isDumb(myProject) ? message("toolkit.goto.indexing") : message("toolkit.goto.no.matches"));
+    }
   }
 
   @Override
   protected void showList() {
-    super.showList();
-    updateToolbarFooter();
-  }
+    if (footer == null) {
+      super.showList();
+      return;
+    }
+    ListModel<?> model = myList.getModel();
+    int count = 0;
+    for (int i = 0; i < model.getSize(); i++) {
+      if (model.getElementAt(i) instanceof RestServiceItem) count++;
+    }
+    resultCount.setText(message("toolkit.goto.results", count));
+    footer.setSource(selectedLocation());
 
-  private void updateToolbarFooter() {
-    if (usesToolbarUi() && myDropdownPopup != null && !myDropdownPopup.isDisposed()) {
-      myDropdownPopup.setAdText(getAdText(), SwingConstants.LEFT);
-    }
-  }
-
-  /**
-   * The selectors get a row of their own in the caption's East slot. The platform's tool row cannot
-   * host them: it also carries an empty 24px tool-area placeholder and the nowrap action toolbar, and
-   * the width those claim leaves the selectors well short of the right edge.
-   */
-  private void insertIntoToolsRow() {
-    if (myToolComponents.isEmpty()) {
-      return;
-    }
-    Container textPanel = getTextField().getParent();
-    if (textPanel.getComponentCount() == 0 || !(textPanel.getComponent(0) instanceof JPanel caption)) {
-      return;
-    }
-    if (!(caption.getLayout() instanceof BorderLayout layout)) {
-      return;
-    }
-    JPanel selectors = new JPanel(new FlowLayout(FlowLayout.LEFT, JBUI.scale(8), 0));
-    selectors.setOpaque(false);
-    for (JComponent component : myToolComponents) {
-      if (component.getParent() == null) {
-        selectors.add(component);
+    // ChooseByName 按滚动面板的首选尺寸创建下拉窗，预留独立页脚的高度。
+    if (SwingUtilities.getAncestorOfClass(JScrollPane.class, myList) instanceof JScrollPane scroll) {
+      scroll.setPreferredSize(null);
+      Dimension size = scroll.getPreferredSize();
+      size.height += footer.getPreferredSize().height + JBUI.scale(2);
+      if (getTextField().isShowing()) {
+        Rectangle bounds = getTextField().getGraphicsConfiguration().getBounds();
+        int remaining = bounds.y + bounds.height - getTextField().getLocationOnScreen().y
+                - getTextField().getHeight() - JBUI.scale(64);
+        size.height = Math.min(size.height, Math.max(JBUI.scale(100), remaining));
       }
+      scroll.setPreferredSize(size);
     }
-    Component platformTools = layout.getLayoutComponent(BorderLayout.EAST);
-    if (platformTools != null) {
-      caption.remove(platformTools);
+    super.showList();
+    if (myDropdownPopup == null || myDropdownPopup.isDisposed()) return;
+    JComponent content = myDropdownPopup.getContent();
+    if (footer.getParent() == content) return;
+    if (content.getLayout() instanceof BorderLayout layout && layout.getLayoutComponent(BorderLayout.SOUTH) == null) {
+      content.add(footer, BorderLayout.SOUTH);
+      content.revalidate();
+      content.repaint();
+    } else {
+      myDropdownPopup.setAdText(selectedLocation(), SwingConstants.LEFT);
     }
-    caption.add(selectors, BorderLayout.EAST);
   }
 
   public static RestServiceChooseByNamePopup createPopup(final Project project,

@@ -2,6 +2,8 @@ package com.zhaow.restful.common.resolver;
 
 
 import com.intellij.openapi.module.Module;
+import com.intellij.openapi.progress.ProgressManager;
+import com.zhaow.restful.common.EndpointFilter;
 import com.intellij.openapi.project.Project;
 import com.intellij.psi.PsiAnnotation;
 import com.intellij.psi.PsiClass;
@@ -15,7 +17,6 @@ import com.zhaow.restful.annotations.SpringControllerAnnotation;
 import com.zhaow.restful.annotations.SpringRequestMethodAnnotation;
 import com.zhaow.restful.common.spring.RequestMappingAnnotationHelper;
 import com.zhaow.restful.method.RequestPath;
-import com.zhaow.restful.method.action.PropertiesHandler;
 import com.zhaow.restful.navigation.action.RestServiceItem;
 import org.jetbrains.kotlin.psi.KtAnnotationEntry;
 import org.jetbrains.kotlin.psi.KtCallExpression;
@@ -36,17 +37,15 @@ import java.util.List;
 public class SpringResolver  extends BaseServiceResolver  {
 /*    Module myModule;
     Project myProject;*/
-    PropertiesHandler propertiesHandler ;
-    public SpringResolver(Module module) {
+    public SpringResolver(Module module, EndpointFilter filter) {
+        super(filter);
         myModule = module;
-        propertiesHandler = new PropertiesHandler(module);
     }
 
-    public SpringResolver(Project project) {
+    public SpringResolver(Project project, EndpointFilter filter) {
+        super(filter);
         myProject = project;
-
     }
-
 
     //Note: 当Controller 类上没有标记@RequestMapping 注解时，方法上的@RequestMapping 都是绝对路径。
     /*@Override
@@ -140,6 +139,7 @@ public class SpringResolver  extends BaseServiceResolver  {
             // java: 标注了 (Rest)Controller 注解的类，即 Controller 类
             Collection<PsiAnnotation> psiAnnotations = JavaAnnotationIndex.getInstance().get(controllerAnnotation.getShortName(), project, globalSearchScope);
             for (PsiAnnotation psiAnnotation : psiAnnotations) {
+                ProgressManager.checkCanceled();
                 // The index matches by short name, so the same name on a method or field can
                 // show up here. Only keep annotations that sit on a class declaration.
                 PsiElement modifierList = psiAnnotation.getParent();
@@ -151,6 +151,7 @@ public class SpringResolver  extends BaseServiceResolver  {
                     continue;
                 }
                 PsiClass psiClass = (PsiClass) annotated;
+                if (!acceptsController(psiClass)) continue;
                 List<RestServiceItem> serviceItemList;
                 PsiElement navigationElement = psiClass.getNavigationElement();
                 if (navigationElement instanceof KtClass) {
@@ -177,6 +178,7 @@ public class SpringResolver  extends BaseServiceResolver  {
         List<RequestPath> classRequestPaths = RequestMappingAnnotationHelper.getRequestPaths(psiClass);
 
         for (PsiMethod psiMethod : psiMethods) {
+            ProgressManager.checkCanceled();
             RequestPath[] methodRequestPaths = RequestMappingAnnotationHelper.getRequestPaths(psiMethod);
 
             for (RequestPath classRequestPath : classRequestPaths) {
@@ -199,6 +201,7 @@ public class SpringResolver  extends BaseServiceResolver  {
         List<KtNamedFunction> ktNamedFunctions = getKtNamedFunctions(ktClass);
 
         for (KtNamedFunction fun : ktNamedFunctions) {
+            ProgressManager.checkCanceled();
             List<RequestPath> methodRequestPaths = getRequestPaths(fun);
             for (RequestPath classRequestPath : classRequestPaths) {
                 for (RequestPath methodRequestPath : methodRequestPaths) {
@@ -225,12 +228,9 @@ public class SpringResolver  extends BaseServiceResolver  {
     }
 
     private List<RequestPath> getRequestPaths(KtClass ktClass) {
-        String defaultPath = "/";
-        //方法注解
-        List<KtAnnotationEntry> annotationEntries = ktClass.getModifierList().getAnnotationEntries();
-
-        List<RequestPath>  requestPaths = getRequestMappings( defaultPath, annotationEntries);
-        return requestPaths;
+        List<RequestPath> paths = getRequestMappings("/", ktClass.getAnnotationEntries());
+        // 允许类上只有 @RestController，方法上声明完整路径。
+        return paths.isEmpty() ? List.of(new RequestPath("/", null)) : paths;
     }
 
     private List<RequestPath> getRequestPaths(KtNamedFunction fun) {
@@ -238,7 +238,7 @@ public class SpringResolver  extends BaseServiceResolver  {
 //        String defaultPath = fun.getName();
         String defaultPath = "/";
         //方法注解
-        List<KtAnnotationEntry> annotationEntries = fun.getModifierList().getAnnotationEntries();
+        List<KtAnnotationEntry> annotationEntries = fun.getAnnotationEntries();
         List<RequestPath> requestPaths = getRequestMappings( defaultPath, annotationEntries);
         return requestPaths;
     }
@@ -356,6 +356,7 @@ public class SpringResolver  extends BaseServiceResolver  {
         List<String> methodList = new ArrayList<>();
         List<String> pathList = new ArrayList<>();
 
+        if (entry.getCalleeExpression() == null) return requestPaths;
         String annotationName = entry.getCalleeExpression().getText();
         SpringRequestMethodAnnotation requestMethodAnnotation = SpringRequestMethodAnnotation.getByShortName(annotationName);
         if (requestMethodAnnotation == null) {
@@ -409,18 +410,19 @@ public class SpringResolver  extends BaseServiceResolver  {
             KtValueArgumentName argumentName = ktValueArgument.getArgumentName();
 
             KtExpression argumentExpression = ktValueArgument.getArgumentExpression();
+            if (argumentExpression == null) continue;
 
             if (( argumentName == null && attribute == null ) || (argumentName != null && argumentName.getText().equals(attribute) ) ) {
                 List<String> methodList = new ArrayList<>();
                 // array, kotlin 1.1-
-                if (argumentExpression.getText().startsWith("arrayOf")) {
-                    List<KtValueArgument> pathValueArguments = ((KtCallExpression) argumentExpression).getValueArguments();
+                if (argumentExpression instanceof KtCallExpression call && argumentExpression.getText().startsWith("arrayOf")) {
+                    List<KtValueArgument> pathValueArguments = call.getValueArguments();
                     for (KtValueArgument pathValueArgument : pathValueArguments) {
                         methodList.add(pathValueArgument.getText().replace("\"", ""));
                     }
                     // array, kotlin 1.2+
-                } else if (argumentExpression.getText().startsWith("[")) {
-                    List<KtExpression> innerExpressions = ((KtCollectionLiteralExpression) argumentExpression).getInnerExpressions();
+                } else if (argumentExpression instanceof KtCollectionLiteralExpression collection) {
+                    List<KtExpression> innerExpressions = collection.getInnerExpressions();
                     for (KtExpression ktExpression : innerExpressions) {
                         methodList.add(ktExpression.getText().replace("\"", ""));
                     }

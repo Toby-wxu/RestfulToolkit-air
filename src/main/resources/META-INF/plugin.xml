@@ -36,6 +36,7 @@
     ]]></description>
 
     <change-notes><![CDATA[
+        <li>1.1.0 优化接口搜索弹窗与服务树，改进浅色和深色主题下的 HTTP 方法标签。重复搜索复用接口路径表，完整路径优先显示，代码同步和索引完成后自动重新检索。</li>
         <li>1.0.2 修复打开 Services 工具窗时的线程模型报错（Background invoker shall not be EDT），接口树改为后台读动作线程加载。</li>
         <li>1.0.1 支持 IntelliJ IDEA 2026.3；Go to Service 新增 <code>Ctrl .</code> 快捷键（<code>Ctrl \</code> 已被新版 Junie 占用，原快捷键保留）。</li>
         <li>1.0.0 独立版本线起点：支持 IDEA 2022.2 ~ 2026.2；搜索窗口改版（工具栏筛选、紧凑列表、真实 URL 命中占位符）；恢复 Kotlin Spring 路由解析；多路径 URL 生成与复制；修复响应中文乱码；完善 YAML 多文档与请求体 JSON 组装；移除 JSON→POJO、Live Template、代码生成器模块。</li>
@@ -64,7 +65,7 @@
         <toolWindow id="RestfulToolkit"
                     anchor="right"
                     secondary="false"
-                    icon="/icons/service.png"
+                    icon="/icons/source.svg"
                     factoryClass="com.zhaow.restful.navigator.RestServicesNavigator$Factory"/>
     </extensions>
 
@@ -131,10 +132,17 @@
                 icon="AllIcons.Actions.Refresh">
         </action>
 
+        <!-- 暂停注册项目过滤配置入口。
+        <action id="Toolkit.EditEndpointFilters" class="com.zhaow.restful.navigator.EditEndpointFiltersAction"
+                text="Edit Endpoint Filters" description="Open .restfultoolkit.properties"
+                icon="AllIcons.General.Settings"/>
+        -->
+
         <group id="Toolkit.NavigatorActionsToolbar">
             <reference id="Toolkit.RefreshServices"/>
             <separator/>
             <reference id="Toolkit.GotoService"/>
+            <!-- <reference id="Toolkit.EditEndpointFilters"/> -->
             <separator/>
         </group>
 
@@ -155,4 +163,3 @@
         <listener class="com.zhaow.restful.navigator.MyToolwindowListener" topic="com.intellij.openapi.wm.ex.ToolWindowManagerListener" />
     </projectListeners>
 </idea-plugin>
-

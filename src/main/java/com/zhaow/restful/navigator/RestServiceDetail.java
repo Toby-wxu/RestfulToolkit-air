@@ -1,45 +1,50 @@
 package com.zhaow.restful.navigator;
 
 import com.intellij.openapi.application.ApplicationManager;
-import com.intellij.openapi.editor.colors.FontPreferences;
+import com.intellij.openapi.editor.colors.EditorColorsManager;
+import com.intellij.openapi.editor.colors.EditorFontType;
 import com.intellij.openapi.components.Service;
 import com.intellij.openapi.ide.CopyPasteManager;
 import com.intellij.openapi.progress.ProgressIndicator;
 import com.intellij.openapi.progress.ProgressManager;
 import com.intellij.openapi.progress.Task;
 import com.intellij.openapi.project.Project;
+import com.intellij.openapi.util.IconLoader;
 import com.intellij.openapi.util.SystemInfo;
-import com.intellij.openapi.util.SystemInfoRt;
-import com.intellij.ui.ColorUtil;
+import com.intellij.ui.DocumentAdapter;
+import com.intellij.ui.JBColor;
 import com.intellij.ui.components.JBPanel;
-import com.intellij.uiDesigner.core.GridConstraints;
-import com.intellij.uiDesigner.core.GridLayoutManager;
+import com.intellij.ui.components.JBTextField;
+import com.intellij.util.ui.JBUI;
+import com.intellij.util.ui.UIUtil;
+import com.zhaow.restful.common.HttpMethodBadge;
 import com.zhaow.restful.common.RequestHelper;
+import com.zhaow.restful.method.HttpMethod;
 import com.zhaow.utils.JsonUtils;
 import com.zhaow.utils.ToolkitUtil;
 import org.fife.ui.rsyntaxtextarea.RSyntaxTextArea;
 import org.fife.ui.rsyntaxtextarea.SyntaxConstants;
+import org.fife.ui.rsyntaxtextarea.Token;
 import org.fife.ui.rtextarea.RTextScrollPane;
 import org.jetbrains.annotations.NotNull;
 
 import javax.swing.*;
+import javax.swing.event.DocumentEvent;
 import java.awt.*;
 import java.awt.datatransfer.StringSelection;
 import java.awt.event.KeyAdapter;
 import java.awt.event.KeyEvent;
 import java.awt.event.MouseAdapter;
 import java.awt.event.MouseEvent;
-import java.util.List;
 import java.util.Map;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
-//import com.intellij.openapi.editor.colors.impl.AppEditorFontOptions;
-//import com.intellij.ui.components.JBPanelWithEmptyText;
+import static com.zhaow.utils.RestfulToolkitBundle.message;
 
 @Service(Service.Level.PROJECT)
-public final class RestServiceDetail extends JBPanel/*WithEmptyText*/{
-    public JTextField urlField;
+public final class RestServiceDetail extends JBPanel<RestServiceDetail> {
+    public JBTextField urlField;
     public JPanel urlPanel;
     public JTextField methodField;
     public JButton sendButton;
@@ -70,50 +75,39 @@ public final class RestServiceDetail extends JBPanel/*WithEmptyText*/{
     }
 
     public void initTab() {
-        String jsonFormat = "Try press 'Ctrl(Cmd) Enter'";
-        RSyntaxTextArea textArea = createTextArea("", SyntaxConstants.SYNTAX_STYLE_JSON);
-        addRequestTabbedPane(jsonFormat, textArea);
-    }
-
-    @Override
-    protected void printComponent(Graphics g) {
-        super.printComponent(g);
+        addRequestTabbedPane("JSON", createTextArea("", SyntaxConstants.SYNTAX_STYLE_JSON));
     }
 
     private void initUI() {
+        setLayout(new BorderLayout());
+        urlPanel.removeAll();
+        urlPanel.setLayout(new BorderLayout(JBUI.scale(5), 0));
+        urlPanel.setBorder(JBUI.Borders.empty(9, 8, 6, 8));
+        methodField.setHorizontalAlignment(SwingConstants.CENTER);
+        methodField.setFont(UIUtil.getLabelFont().deriveFont(Font.BOLD));
+        methodField.setColumns(7);
+        methodField.getAccessibleContext().setAccessibleName("HTTP");
+        urlField.getEmptyText().setText(message("toolkit.navigator.start"));
+        urlField.getAccessibleContext().setAccessibleName(message("toolkit.navigator.url"));
         urlField.setAutoscrolls(true);
-        urlPanel = new JBPanel();
-        GridLayoutManager mgr = new GridLayoutManager(1, 3);
-        mgr.setHGap(1);
-        mgr.setVGap(1);
-        urlPanel.setLayout(mgr);
+        sendButton.setText(message("toolkit.navigator.send"));
+        sendButton.setIcon(IconLoader.getIcon("/icons/send.svg", RestServiceDetail.class));
+        sendButton.setHorizontalTextPosition(SwingConstants.RIGHT);
+        sendButton.setEnabled(!urlField.getText().isBlank());
+        urlPanel.add(methodField, BorderLayout.WEST);
+        urlPanel.add(urlField, BorderLayout.CENTER);
+        urlPanel.add(sendButton, BorderLayout.EAST);
+        add(urlPanel, BorderLayout.NORTH);
 
-        urlPanel.add(methodField,
-                new GridConstraints(0, 0, 1, 1, GridConstraints.ANCHOR_SOUTHEAST, GridConstraints.FILL_BOTH,
-                        GridConstraints.SIZEPOLICY_FIXED, GridConstraints.SIZEPOLICY_FIXED,
-                        null, null, null));
-        urlPanel.add(urlField,
-                new GridConstraints(0, 1, 1, 1, GridConstraints.ANCHOR_SOUTHEAST, GridConstraints.FILL_BOTH,
-                        GridConstraints.SIZEPOLICY_CAN_SHRINK | GridConstraints.SIZEPOLICY_CAN_GROW,
-                        GridConstraints.SIZEPOLICY_CAN_SHRINK | GridConstraints.SIZEPOLICY_CAN_GROW,
-                        null, null, null));
-        urlPanel.add(sendButton,
-                new GridConstraints(0, 2, 1, 1, GridConstraints.ANCHOR_SOUTHEAST, GridConstraints.FILL_BOTH,
-                        GridConstraints.SIZEPOLICY_FIXED, GridConstraints.SIZEPOLICY_FIXED,
-                        null, null, null));
-
-        this.setBorder(BorderFactory.createEmptyBorder());
-        this.setLayout(new GridLayoutManager(2, 1));
-
-        this.add(urlPanel,
-                new GridConstraints(0, 0, 1, 1, GridConstraints.ANCHOR_CENTER, GridConstraints.FILL_BOTH,
-                        GridConstraints.SIZEPOLICY_CAN_SHRINK | GridConstraints.SIZEPOLICY_CAN_GROW, GridConstraints.SIZEPOLICY_FIXED,
-                        null, null, null));
-        this.add(requestTabbedPane,
-                new GridConstraints(1, 0, 1, 1, GridConstraints.ANCHOR_CENTER, GridConstraints.FILL_BOTH,
-                        GridConstraints.SIZEPOLICY_CAN_SHRINK | GridConstraints.SIZEPOLICY_CAN_GROW,
-                        GridConstraints.SIZEPOLICY_CAN_SHRINK | GridConstraints.SIZEPOLICY_CAN_GROW,
-                        null, null, null));
+        add(requestTabbedPane, BorderLayout.CENTER);
+        String shortcut = SystemInfo.isMac ? "⌘ Enter" : "Ctrl + Enter";
+        JLabel tips = new JLabel(shortcut + "  " + message("toolkit.navigator.format")
+                + "     ·     " + message("toolkit.navigator.copy"));
+        tips.setBorder(JBUI.Borders.empty(6, 12));
+        tips.setFont(UIUtil.getLabelFont(UIUtil.FontSize.SMALL));
+        tips.setForeground(new JBColor(0x606B7E, 0xAAB2C0));
+        tips.setToolTipText(tips.getText());
+        add(tips, BorderLayout.SOUTH);
     }
 
     private void bindSendButtonActionListener() {
@@ -172,26 +166,19 @@ public final class RestServiceDetail extends JBPanel/*WithEmptyText*/{
     }
 
     private void bindUrlTextActionListener() {
-        requestTabbedPane.addMouseListener(new MouseAdapter() {
+        urlField.getDocument().addDocumentListener(new DocumentAdapter() {
             @Override
-            public void mousePressed(MouseEvent e) {
-                super.mousePressed(e);
-                urlField.selectAll();
-            }
-
-            @Override
-            public void mouseEntered(MouseEvent e) {
-                super.mousePressed(e);
-                urlField.selectAll();
-            }
-
-            @Override
-            public void mouseMoved(MouseEvent e) {
-                super.mousePressed(e);
-                urlField.selectAll();
+            protected void textChanged(@NotNull DocumentEvent e) {
+                sendButton.setEnabled(!urlField.getText().isBlank());
             }
         });
-
+        updateMethodColor();
+        methodField.getDocument().addDocumentListener(new DocumentAdapter() {
+            @Override
+            protected void textChanged(@NotNull DocumentEvent e) {
+                updateMethodColor();
+            }
+        });
         methodField.addMouseListener(new MouseAdapter() {
             @Override
             public void mousePressed(MouseEvent e) {
@@ -201,6 +188,16 @@ public final class RestServiceDetail extends JBPanel/*WithEmptyText*/{
         });
     }
 
+
+    private void updateMethodColor() {
+        for (HttpMethod method : HttpMethod.values()) {
+            if (method.name().equalsIgnoreCase(methodField.getText())) {
+                methodField.setForeground(HttpMethodBadge.foreground(method));
+                return;
+            }
+        }
+        methodField.setForeground(UIUtil.getTextFieldForeground());
+    }
 
     public void addRequestParamsTab(String requestParams) {
         StringBuilder paramBuilder = new StringBuilder();
@@ -222,11 +219,11 @@ public final class RestServiceDetail extends JBPanel/*WithEmptyText*/{
             requestParamsTextArea.setText(paramBuilder.toString());
         }
 
-        addRequestTabbedPane("RequestParams", requestParamsTextArea);
+        addRequestTabbedPane(message("toolkit.navigator.params"), requestParamsTextArea);
     }
 
     public void addRequestBodyTabPanel(String text) {
-        String reqBodyTitle = "RequestBody";
+        String reqBodyTitle = message("toolkit.navigator.body");
         if (requestBodyTextArea == null) {
             requestBodyTextArea = createTextArea(text, SyntaxConstants.SYNTAX_STYLE_JSON);
         } else {
@@ -237,24 +234,14 @@ public final class RestServiceDetail extends JBPanel/*WithEmptyText*/{
 
 
     public void addRequestTabbedPane(String title, RSyntaxTextArea jTextArea) {
-        // Deriving from this panel's own background follows whatever theme is active;
-        // UIUtil.isUnderDarcula() is deprecated for removal.
-        if (ColorUtil.isDark(getBackground())) {
-            jTextArea.setBackground(new Color(0x2B2B2B));
-            jTextArea.setForeground(new Color(0xBBBBBB));
-
-            jTextArea.setSelectionColor(new Color(0x28437F));
-            jTextArea.setCurrentLineHighlightColor(new Color(0x323232));
-        } else {
-            jTextArea.setBackground(new Color(0xFFFFFF));
-            jTextArea.setForeground(new Color(0x000000));
-            jTextArea.setSelectionColor(new Color(0xA6D2FF));
-            jTextArea.setCurrentLineHighlightColor(new Color(0xFCFAED));
-        }
-
+        jTextArea.setCaretPosition(0);
         RTextScrollPane jbScrollPane = new RTextScrollPane(jTextArea);
-        jTextArea.addKeyListener(new TextAreaKeyAdapter(jTextArea));
-
+        jbScrollPane.setBorder(JBUI.Borders.customLineTop(JBColor.border()));
+        var gutter = jbScrollPane.getGutter();
+        gutter.setBackground(jTextArea.getBackground());
+        gutter.setLineNumberColor(UIUtil.getContextHelpForeground());
+        gutter.setBorderColor(JBColor.border());
+        gutter.setLineNumberFont(jTextArea.getFont());
         requestTabbedPane.addTab(title, jbScrollPane);
         requestTabbedPane.setSelectedComponent(jbScrollPane);
     }
@@ -262,7 +249,7 @@ public final class RestServiceDetail extends JBPanel/*WithEmptyText*/{
 
     public void addResponseTabPanel(String text) {
         //FIXME RSyntaxTextArea 中文乱码
-        String responseTabTitle = "Response";
+        String responseTabTitle = message("toolkit.navigator.response");
         if (responseTextArea == null) {
             responseTextArea = createTextArea(text, SyntaxConstants.SYNTAX_STYLE_JSON);
             addRequestTabbedPane(responseTabTitle, responseTextArea);
@@ -293,14 +280,23 @@ public final class RestServiceDetail extends JBPanel/*WithEmptyText*/{
         jTextArea.setSyntaxEditingStyle(style);
         jTextArea.setCodeFoldingEnabled(true);
 
-        jTextArea.addKeyListener(new KeyAdapter() {
-            @Override
-            public void keyTyped(KeyEvent e) {
-                String text = jTextArea.getText();
-                getEffectiveFont(text);
-            }
-        });
-
+        jTextArea.setMargin(JBUI.insets(6, 8));
+        jTextArea.setForeground(new JBColor(0x27282E, 0xDFE1E5));
+        jTextArea.setBackground(new JBColor(0xFFFFFF, 0x1E1F22));
+        jTextArea.setCaretColor(jTextArea.getForeground());
+        jTextArea.setSelectionColor(new JBColor(0xC9DEFF, 0x2B4C7E));
+        jTextArea.setCurrentLineHighlightColor(new JBColor(0xF3F6FC, 0x282D36));
+        // RSyntaxTextArea 默认 JSON 色板在深色背景下仍有黑色标点。
+        var scheme = jTextArea.getSyntaxScheme();
+        for (var token : scheme.getStyles()) {
+            if (token != null) token.foreground = jTextArea.getForeground();
+        }
+        scheme.getStyle(Token.VARIABLE).foreground = new JBColor(0x6342A6, 0xC6A5FF);
+        scheme.getStyle(Token.LITERAL_STRING_DOUBLE_QUOTE).foreground = new JBColor(0x087654, 0x78CB9E);
+        scheme.getStyle(Token.LITERAL_NUMBER_DECIMAL_INT).foreground = new JBColor(0x2459BE, 0x83B2FF);
+        scheme.getStyle(Token.LITERAL_BOOLEAN).foreground = new JBColor(0xA55308, 0xFFB46F);
+        // 编辑器按接口复用，监听器只安装一次。
+        jTextArea.addKeyListener(new TextAreaKeyAdapter(jTextArea));
         jTextArea.addMouseListener(new MouseAdapter() {
             @Override
             public void mouseClicked(MouseEvent e) {
@@ -313,45 +309,8 @@ public final class RestServiceDetail extends JBPanel/*WithEmptyText*/{
     }
 
     public Font getTextAreaFont() {
-        if (SystemInfoRt.isWindows) {
-            return new Font("宋体", Font.PLAIN, 14);
-        }
-        if (SystemInfoRt.isMac) {
-            return new Font("Menlo", Font.PLAIN, 14);
-        }
-        return new Font("Monospaced", Font.PLAIN, 14);
+        return EditorColorsManager.getInstance().getGlobalScheme().getFont(EditorFontType.PLAIN);
     }
-
-    @NotNull
-    private Font getEffectiveFont(String text) {
-        FontPreferences fontPreferences = this.getFontPreferences();
-        List<String> effectiveFontFamilies = fontPreferences.getEffectiveFontFamilies();
-
-        int size = fontPreferences.getSize(fontPreferences.getFontFamily());
-        Font font = new Font(FontPreferences.DEFAULT_FONT_NAME, Font.PLAIN, size);
-        for (String effectiveFontFamily : effectiveFontFamilies) {
-            Font effectiveFont = new Font(effectiveFontFamily, Font.PLAIN, size);
-            if (effectiveFont.canDisplayUpTo(text) == -1) {
-                font = effectiveFont;
-                break;
-            }
-        }
-        return font;
-    }
-
-    @NotNull
-    private final FontPreferences getFontPreferences() {
-        return new FontPreferences();
-    }
-
-    @NotNull
-    private Font getEffectiveFont() {
-        FontPreferences fontPreferences = this.getFontPreferences();
-        String fontFamily = fontPreferences.getFontFamily();
-        int size = fontPreferences.getSize(fontFamily);
-        return new Font(FontPreferences.DEFAULT_FONT_NAME, Font.PLAIN, size);
-    }
-
 
     public void resetRequestTabbedPane() {
         this.requestTabbedPane.removeAll();
@@ -372,6 +331,7 @@ public final class RestServiceDetail extends JBPanel/*WithEmptyText*/{
 
     public void setUrlValue(String url) {
         urlField.setText(url);
+        urlField.setCaretPosition(0);
     }
 
     private class TextAreaKeyAdapter extends KeyAdapter {

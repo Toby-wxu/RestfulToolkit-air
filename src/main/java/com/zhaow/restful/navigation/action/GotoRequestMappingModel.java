@@ -4,7 +4,6 @@ import com.intellij.ide.util.gotoByName.CustomMatcherModel;
 import com.intellij.ide.util.gotoByName.FilteringGotoByModel;
 import com.intellij.navigation.ChooseByNameContributor;
 import com.intellij.navigation.NavigationItem;
-import com.intellij.openapi.project.DumbAware;
 import com.intellij.openapi.project.Project;
 import com.intellij.psi.codeStyle.MinusculeMatcher;
 import com.intellij.psi.codeStyle.NameUtil;
@@ -16,11 +15,13 @@ import org.jetbrains.annotations.Nullable;
 
 import javax.swing.*;
 import java.util.Collection;
+import java.util.function.Predicate;
+import java.util.regex.PatternSyntaxException;
 
 /**
  * Model for "Go to | File" action
  */
-public class GotoRequestMappingModel extends FilteringGotoByModel<HttpMethod> implements DumbAware, CustomMatcherModel {
+public class GotoRequestMappingModel extends FilteringGotoByModel<HttpMethod> implements CustomMatcherModel {
 
     private final GotoRequestMappingContributor myContributor;
     private final boolean myToolbarUi;
@@ -139,29 +140,29 @@ public class GotoRequestMappingModel extends FilteringGotoByModel<HttpMethod> im
      */
     private static final AntPathMatcher PATH_MATCHER = new AntPathMatcher();
 
-    private String cachedPattern;
-    private MinusculeMatcher cachedMatcher;
+    boolean accepts(RestServiceItem item) {
+        return acceptItem(item);
+    }
 
     @Override
     public boolean matches(@NotNull String popupItem, @NotNull String userPattern) {
-        if (userPattern.equals("/")) return true;
-
-        if (matcherFor(userPattern).matches(popupItem)) {
-            return true;
-        }
-        // REST style paths: /product/{productId} matches /product/42
-        return PATH_MATCHER.match(popupItem, userPattern);
+        return matcherFor(userPattern).test(popupItem);
     }
 
-    private MinusculeMatcher matcherFor(String pattern) {
-        if (!pattern.equals(cachedPattern)) {
-            cachedPattern = pattern;
-            // MatchingCaseSensitivity is scheduled for removal, but its replacement
-            // com.intellij.util.text.matching.MatchingMode (buildMatcher(String, MatchingMode.IGNORE_CASE))
-            // only exists from 2026.x, while this plugin is loadable from build 222. Switch once sinceBuild moves up.
-            cachedMatcher = NameUtil.buildMatcher("*" + pattern, NameUtil.MatchingCaseSensitivity.NONE);
-        }
-        return cachedMatcher;
+    // 每次查询独立创建一次匹配器。快速连续输入时，新旧任务不再共用可变的匹配状态。
+    static Predicate<String> matcherFor(String pattern) {
+        if (pattern.equals("/")) return ignored -> true;
+        MinusculeMatcher matcher = NameUtil.buildMatcher("*" + pattern, NameUtil.MatchingCaseSensitivity.NONE);
+        return path -> {
+            if (matcher.matches(path)) return true;
+            if (path.indexOf('{') < 0 && path.indexOf('*') < 0 && path.indexOf('?') < 0) return false;
+            try {
+                return PATH_MATCHER.match(path, pattern);
+            } catch (PatternSyntaxException ignored) {
+                // 编辑中的路径变量正则可能暂时不完整，继续匹配其他接口。
+                return false;
+            }
+        };
     }
 
 // 没用 ？

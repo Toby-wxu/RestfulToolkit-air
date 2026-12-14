@@ -30,7 +30,7 @@ public class JaxrsAnnotationHelper {
      */
     public static RequestPath[] getRequestPaths(PsiMethod psiMethod) {
         PsiAnnotation[] annotations = psiMethod.getModifierList().getAnnotations();
-        if(annotations == null) return null;
+        if (annotations == null) return new RequestPath[0];
         List<RequestPath> list = new ArrayList<>();
 
         PsiAnnotation wsPathAnnotation = psiMethod.getModifierList().findAnnotation(JaxrsPathAnnotation.PATH.getQualifiedName());
@@ -38,19 +38,14 @@ public class JaxrsAnnotationHelper {
 
         JaxrsHttpMethodAnnotation[] jaxrsHttpMethodAnnotations = JaxrsHttpMethodAnnotation.values();
 
-        /*for (PsiAnnotation annotation : annotations) {
-            for (JaxrsHttpMethodAnnotation methodAnnotation : jaxrsHttpMethodAnnotations) {
-                if (annotation.getQualifiedName().equals(methodAnnotation.getQualifiedName())) {
-                    list.add(new RequestPath(path, methodAnnotation.getShortName()));
+        for (PsiAnnotation annotation : annotations) {
+            String name = annotation.getQualifiedName();
+            for (JaxrsHttpMethodAnnotation method : jaxrsHttpMethodAnnotations) {
+                if (method.getQualifiedName().equals(name)) {
+                    list.add(new RequestPath(path, method.getShortName()));
                 }
             }
-        }*/
-
-        Arrays.stream(annotations).forEach(a-> Arrays.stream(jaxrsHttpMethodAnnotations).forEach(methodAnnotation-> {
-            if (a.getQualifiedName().equals(methodAnnotation.getQualifiedName())) {
-                list.add(new RequestPath(path, methodAnnotation.getShortName()));
-            }
-        }));
+        }
 
         return list.toArray(new RequestPath[list.size()]);
     }

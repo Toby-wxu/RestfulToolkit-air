@@ -2,9 +2,7 @@ package com.zhaow.restful.navigation.action;
 
 
 import com.intellij.ide.actions.searcheverywhere.FoundItemDescriptor;
-import com.intellij.ide.util.gotoByName.ChooseByNameModel;
 import com.intellij.ide.util.gotoByName.ChooseByNameViewModel;
-import com.intellij.ide.util.gotoByName.CustomMatcherModel;
 import com.intellij.ide.util.gotoByName.DefaultChooseByNameItemProvider;
 import com.intellij.openapi.progress.ProgressIndicator;
 import com.intellij.psi.PsiElement;
@@ -37,7 +35,7 @@ public class GotoRequestMappingProvider extends DefaultChooseByNameItemProvider 
                                              boolean everywhere,
                                              @NotNull ProgressIndicator indicator,
                                              @NotNull Processor<? super FoundItemDescriptor<?>> consumer) {
-        return filterServices(base, ToolkitUtil.removeRedundancyMarkup(pattern), everywhere, indicator, consumer);
+        return filterServices(base, ToolkitUtil.removeRedundancyMarkup(pattern), indicator, consumer);
     }
 
     @Override
@@ -47,35 +45,21 @@ public class GotoRequestMappingProvider extends DefaultChooseByNameItemProvider 
                                              @NotNull Processor<? super FoundItemDescriptor<?>> consumer) {
         return filterServices(base,
                 ToolkitUtil.removeRedundancyMarkup(parameters.getCompletePattern()),
-                parameters.isSearchInLibraries(),
                 indicator,
                 consumer);
     }
 
     private static boolean filterServices(@NotNull ChooseByNameViewModel base,
                                           @NotNull String pattern,
-                                          boolean everywhere,
                                           @NotNull ProgressIndicator indicator,
                                           @NotNull Processor<? super FoundItemDescriptor<?>> consumer) {
-        ChooseByNameModel model = base.getModel();
-
-        for (String name : model.getNames(everywhere)) {
+        if (!(base.getModel() instanceof GotoRequestMappingModel model)) return true;
+        indicator.checkCanceled();
+        // 同一次查询始终使用同一份路径表，切换模块时旧任务不会覆盖新任务的数据。
+        var routes = model.getContributor().routes(model.getProject());
+        return routes.process(pattern, GotoRequestMappingModel.matcherFor(pattern), item -> {
             indicator.checkCanceled();
-            if (!matches(model, name, pattern)) {
-                continue;
-            }
-            for (Object item : model.getElementsByName(name, everywhere, pattern)) {
-                if (!consumer.process(new FoundItemDescriptor<>(item, 0))) {
-                    return false;
-                }
-            }
-        }
-        return true;
-    }
-
-    private static boolean matches(@NotNull ChooseByNameModel model, @NotNull String name, @NotNull String pattern) {
-        return model instanceof CustomMatcherModel
-                ? ((CustomMatcherModel) model).matches(name, pattern)
-                : name.contains(pattern);
+            return !model.accepts(item) || consumer.process(new FoundItemDescriptor<>(item, 0));
+        }, indicator::checkCanceled);
     }
 }

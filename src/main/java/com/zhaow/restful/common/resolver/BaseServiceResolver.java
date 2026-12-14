@@ -3,7 +3,12 @@ package com.zhaow.restful.common.resolver;
 
 import com.intellij.openapi.module.Module;
 import com.intellij.openapi.project.Project;
+import com.intellij.psi.PsiClass;
+import com.intellij.psi.PsiClassOwner;
 import com.intellij.psi.PsiElement;
+import com.intellij.psi.PsiFile;
+import com.zhaow.restful.common.EndpointFilter;
+import org.jetbrains.kotlin.psi.KtFile;
 import com.intellij.psi.search.GlobalSearchScope;
 import com.zhaow.restful.method.RequestPath;
 import com.zhaow.restful.method.action.ModuleHelper;
@@ -17,6 +22,20 @@ import java.util.List;
 public abstract class BaseServiceResolver implements ServiceResolver{
     Module myModule;
     Project myProject;
+    private final EndpointFilter filter;
+
+    protected BaseServiceResolver(EndpointFilter filter) {
+        this.filter = filter;
+    }
+
+    /** 先看声明的包名，再展开方法。Kotlin 源文件的目录与包名可以不同。 */
+    protected final boolean acceptsController(PsiClass controller) {
+        if (!filter.filtersPackages()) return true;
+        PsiFile source = controller.getNavigationElement().getContainingFile();
+        if (source instanceof KtFile kotlin) return filter.allowsPackage(kotlin.getPackageFqName().asString());
+        if (source instanceof PsiClassOwner java) return filter.allowsPackage(java.getPackageName());
+        return filter.allowsPackage("");
+    }
 
     // Resolved once per resolver: reading server.port touches the file index.
     private String hostPrefix;

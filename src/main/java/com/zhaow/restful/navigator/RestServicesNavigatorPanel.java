@@ -12,6 +12,7 @@ import com.intellij.openapi.ui.Splitter;
 import com.intellij.ui.PopupHandler;
 import com.intellij.ui.ScrollPaneFactory;
 import com.intellij.ui.treeStructure.SimpleTree;
+import com.intellij.util.ui.JBUI;
 import com.zhaow.restful.navigation.action.RestServiceItem;
 import com.zhaow.utils.RestServiceDataKeys;
 import org.jetbrains.annotations.NonNls;
@@ -46,12 +47,13 @@ public class RestServicesNavigatorPanel extends SimpleToolWindowPanel implements
                 true);
         setToolbar(actionToolbar.getComponent());
 
-        myTree.setBorder(BorderFactory.createLineBorder(new Color(36, 38, 39)));
-        JScrollPane scrollPane = ScrollPaneFactory.createScrollPane(myTree);
+        myTree.setBorder(JBUI.Borders.empty(6, 4));
+        myTree.setRowHeight(Math.max(JBUI.scale(30), myTree.getFontMetrics(myTree.getFont()).getHeight() + JBUI.scale(10)));
+        JScrollPane scrollPane = ScrollPaneFactory.createScrollPane(myTree, true);
 
         servicesContentPaneSplitter = new Splitter(true, .5f);
         servicesContentPaneSplitter.setShowDividerControls(true);
-        servicesContentPaneSplitter.setDividerWidth(10);
+        servicesContentPaneSplitter.setDividerWidth(JBUI.scale(6));
         servicesContentPaneSplitter.setFirstComponent(scrollPane);
         servicesContentPaneSplitter.setSecondComponent(myRestServiceDetail);
 

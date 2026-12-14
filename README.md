@@ -13,6 +13,7 @@
 - [功能一览](#功能一览)
 - [详细功能](#详细功能)
   - [1. 按 URL 导航到方法定义](#1-按-url-导航到方法定义go-to-service)
+    - [大项目的接口过滤与刷新](#大项目的接口过滤与刷新)
   - [2. Services Tree 工具窗口](#2-services-tree-工具窗口)
   - [3. 内置 HTTP 请求工具](#3-内置-http-请求工具)
   - [4. Controller 方法上的复制生成动作](#4-controller-方法上的复制生成动作)
@@ -35,7 +36,7 @@
 | 插件平台 | JetBrains IntelliJ Platform Gradle Plugin 2.13.0 |
 | 依赖插件 | Java、Kotlin、Properties、YAML（IDEA 内置，无需额外安装） |
 
-插件 ID `com.fengjianliang.restful.toolkit`，当前版本 `1.0.2`。Java 源码包名沿用上游的 `com.zhaow.*`。
+插件 ID `com.fengjianliang.restful.toolkit`，当前版本 `1.1.0`。Java 源码包名沿用上游的 `com.zhaow.*`。
 
 搜索窗口使用以下规则，**安装范围和界面切换是两项独立判断**：
 
@@ -74,7 +75,7 @@
 **方式二：本地构建后安装**
 
 ```bash
-./gradlew buildPlugin          # 产物在 build/distributions/RestfulToolkit-air-1.0.2.zip
+./gradlew buildPlugin          # 产物在 build/distributions/RestfulToolkit-air-1.1.0.zip
 ```
 
 然后 `Settings ▸ Plugins ▸ ⚙ ▸ Install Plugin from Disk...` 选择该 zip。
@@ -116,14 +117,34 @@
 - **图钉按钮（Show All in View）已隐藏**：它的作用是把列表里的接口当作 target 打开 Usage View（去找这些 Controller 方法的调用点），
   对"按 URL 跳到定义"这个场景没有意义。平台以 find-usages 标题是否为空决定这个按钮的可见性，所以本插件打开弹窗时传 `null`，
   按钮不再出现在搜索框右侧。
-- **工具栏布局（2022.3 起）**：标题简化为 `RESTful Toolkit`，筛选与搜索分开；结果保持紧凑单行，完整 HTTP 方法名位于左侧，Controller 位于右侧，避免相同 `/{id}` 路径难以区分。
-  底部显示选中接口的 `Controller#method`、当前已加载接口数和快捷键提示；旧 UI 保留原生结果渲染及历史提示。浅色 / 深色、缩放、搜索高亮和原生键盘导航继续跟随 IDE。
+- **工具栏布局（2022.3 起）**：标题简化为 `RESTful Toolkit`，筛选与搜索分开；结果保持紧凑单行，左侧的 HTTP 方法标签使用圆角底色和原生文字，选中后使用渐变背景，Controller 位于右侧，避免相同 `/{id}` 路径难以区分。
+  标题旁显示已加载的接口数，路径匹配位置以强调色加粗，长路径折叠中部，悬停可查看完整路径和源码位置。底部显示选中接口的 `Controller#method` 和快捷键，历史键位读取 IDE 当前配置。2022.2 保留原生结果渲染。
+
+#### 大项目的接口过滤与刷新
+
+如需限制扫描范围，在 IDEA 打开的项目根目录手动创建 UTF-8 文件 `.restfultoolkit.properties`。不配置或所有规则留空时搜索全项目。
+
+例如只扫描订单和库存模块，跳过测试源码模块及内部包：
+
+```properties
+modules.include=orders*,inventory*
+modules.exclude=*.test,*-test,legacy-*
+packages.include=com.example.orders,com/example/inventory
+packages.exclude=com.example.orders.legacy,com.example.inventory.internal
+```
+
+- 四行可以按需单独使用。多项用英文逗号分隔，区分大小写。模块和包条件同时生效，同类规则中排除优先。
+- 模块名取自 IDE 的模块下拉框，`*` 可匹配任意长度的字符。例如 `orders*` 同时匹配 `orders` 和 `orders.main`。模块规则会先缩小注解索引的查询范围。
+- 包规则使用 Java / Kotlin 文件的 `package` 声明，支持点和正斜杠。规则覆盖该包及所有子包，`com.example.api` 不会匹配 `com.example.apis`。插件在展开 Controller 方法前过滤包。
+- 保存配置后重新打开搜索，服务树点 **Refresh Services in Project**。被排除的模块不再出现在下拉列表中。若仍搜不到，先确认上次选择的模块和 HTTP 方法是否仍适用。
+- 相同范围下重复搜索会复用路径表，项目代码、模块根、配置或索引状态变化后重新扫描。IDE 有未同步的编辑内容或正在索引时，弹窗会在同步或索引完成后重查当前输入。手动刷新也会清除搜索缓存。
+- 完整路径排在模糊结果和路径变量匹配之前，避免被 IDEA 的首批结果上限截掉。相同路径的不同方法和 Controller 保留独立结果。
 
 ### 2. Services Tree 工具窗口
 
-IDE 右侧新增 `RestfulToolkit` 工具窗口，展示当前项目全部 REST 接口。
+IDE 右侧新增 `RestfulToolkit` 工具窗口，展示当前项目过滤范围内的 REST 接口。
 
-- **树结构**：`Found N services` 根节点 ▸ 模块 ▸ 接口（HTTP 方法图标 + URL），叶子节点 tooltip 显示 `Class#method`。
+- **树结构**：`Endpoints` 根节点和各模块显示接口数，接口行使用与搜索弹窗一致的 HTTP 方法标签和 URL，叶子节点 tooltip 显示 `Class#method`。
 - **扫描在后台线程执行**（`ReadAction.nonBlocking` + Smart Mode），不会阻塞 EDT；节点采用 `AsyncTreeModel` 懒加载。
 - **工具栏**：`Refresh Services in Project`、`Go to Service`。
 - **交互**：单击选中并在下方展示详情；双击/回车跳转到源码；右键菜单提供 `Copy Full Url`（多选时以空行分隔）和 `Jump to Source`。
@@ -135,8 +156,8 @@ IDE 右侧新增 `RestfulToolkit` 工具窗口，展示当前项目全部 REST �
 在工具窗口里选中一个接口，直接在详情面板发起请求：
 
 - 支持 `GET / POST / PUT / DELETE / HEAD / OPTIONS / TRACE / PATCH`。
-- `RequestParams` 里的参数会替换 URL 中的 `{pathVar}` 占位符，剩余参数自动拼接为查询串。
-- `RequestBody` 页签非空时以 `Content-Type: application/json; charset=utf-8` 发送。
+- `Params`（参数）中的参数会替换 URL 中的 `{pathVar}` 占位符，剩余参数自动拼接为查询串。
+- `Body`（请求体）页签非空时以 `Content-Type: application/json; charset=utf-8` 发送。
 - **中文不乱码**：响应体按 `byte[]` 读取，再从 `Content-Type` 解析字符集（容错处理 `charset=`/`chars=`），解析不到或声明非法时回退 UTF-8。
 - **非 JSON 响应原样展示**：合法 JSON 会美化缩进，HTML/纯文本/错误页保留原始内容；空响应显示 `200 GET (empty response)`。
 - 超时保护：连接 5s、单请求 30s，请求期间不阻塞界面且可取消。
@@ -243,12 +264,15 @@ public class ProductController {
 ./gradlew verifyPlugin  # 检查插件的二进制兼容性
 ```
 
-单元测试为纯逻辑测试（不依赖 IDE 运行期），覆盖 Ant 路径匹配、`RequestPath` 路径拼接、URL 输入清洗等：
+单元测试覆盖 Ant 路径匹配、`RequestPath` 路径拼接、URL 输入清洗、模块及包规则、同路径分组、精确命中优先、搜索取消，以及搜索框大字号筛选和窄窗口长路径渲染。
 
 ```
+src/test/java/com/zhaow/restful/common/EndpointFilterTest
+src/test/java/com/zhaow/restful/common/EndpointRoutesTest
 src/test/java/com/zhaow/restful/common/spring/AntPathMatcherTest
 src/test/java/com/zhaow/restful/method/RequestPathTest
 src/test/java/com/zhaow/utils/ToolkitUtilTest
+src/test/java/com/zhaow/restful/navigation/action/RestSearchUiTest
 ```
 
 首次构建会下载 IntelliJ IDEA 发行版到 `.intellijPlatform/`，体积较大；本地机器相关的 IDE/JDK 路径配置放在 `local.properties`，已被 git 忽略，不要提交。
@@ -259,12 +283,10 @@ src/test/java/com/zhaow/utils/ToolkitUtilTest
 2022.2 的二进制兼容检查使用 [JetBrains 官方独立 Plugin Verifier](https://github.com/JetBrains/intellij-plugin-verifier)，下载其 `verifier-cli-<version>-all.jar` 并解压 IDEA 2022.2.5 后运行：
 
 ```bash
-java -jar <verifier-all.jar> check-plugin build/distributions/RestfulToolkit-air-1.0.2.zip <IDEA-2022.2.5目录> -verification-reports-dir build/reports/legacyPluginVerifier
+java -jar <verifier-all.jar> check-plugin build/distributions/RestfulToolkit-air-1.1.0.zip <IDEA-2022.2.5目录> -verification-reports-dir build/reports/legacyPluginVerifier
 ```
 
-版本范围包含的其他 IDEA 版本仍建议在发布前补充验证，尤其是 2026.3。
-
-本次验证：2022.2.5、2022.3.3、2025.1 的 Plugin Verifier 均未发现二进制兼容错误；仍有资源键弃用、弃用 API 和 `ExperimentalUI` 内部 API 使用提示。源码已通过 2022.2.5 SDK 编译，常规构建与 28 项单元测试通过。界面交互仍需按下列清单在 IDE 中回归。
+发布前请在最低支持版本及目标版本上检查二进制兼容性。测试报告位于 `build/reports/tests/test/index.html`。
 
 UI 回归检查：在 2022.2 验证旧布局；在 2022.3+ 的 New UI 与 Classic UI 下（两者走同一套布局）检查模块与 HTTP 筛选、搜索历史、同路径不同 Controller、方向键 / 回车跳转，以及浅色 / 深色和缩放。
 

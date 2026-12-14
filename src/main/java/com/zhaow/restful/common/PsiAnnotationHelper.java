@@ -24,7 +24,8 @@ public class PsiAnnotationHelper {
             values.add(expression.getText());
         } else if (value instanceof PsiLiteralExpression) {
 //            values.add(psiNameValuePair.getLiteralValue());
-            values.add(((PsiLiteralExpression) value).getValue().toString());
+            Object literal = ((PsiLiteralExpression) value).getValue();
+            if (literal != null) values.add(literal.toString());
         } else if (value instanceof PsiArrayInitializerMemberValue) {
             PsiAnnotationMemberValue[] initializers = ((PsiArrayInitializerMemberValue) value).getInitializers();
 

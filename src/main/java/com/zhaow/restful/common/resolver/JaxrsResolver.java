@@ -2,10 +2,11 @@ package com.zhaow.restful.common.resolver;
 
 
 import com.intellij.openapi.module.Module;
+import com.intellij.openapi.progress.ProgressManager;
+import com.zhaow.restful.common.EndpointFilter;
 import com.intellij.openapi.project.Project;
 import com.intellij.psi.PsiAnnotation;
 import com.intellij.psi.PsiClass;
-import com.intellij.psi.PsiElement;
 import com.intellij.psi.PsiMethod;
 import com.intellij.psi.PsiModifierList;
 import com.intellij.psi.impl.java.stubs.index.JavaAnnotationIndex;
@@ -23,11 +24,13 @@ import java.util.List;
 
 public class JaxrsResolver extends BaseServiceResolver  {
 
-    public JaxrsResolver(Module module) {
+    public JaxrsResolver(Module module, EndpointFilter filter) {
+        super(filter);
         myModule = module;
     }
 
-    public JaxrsResolver(Project project) {
+    public JaxrsResolver(Project project, EndpointFilter filter) {
+        super(filter);
         myProject = project;
     }
 
@@ -80,44 +83,23 @@ public class JaxrsResolver extends BaseServiceResolver  {
 
     @Override
     public List<RestServiceItem> getRestServiceItemList(Project project, GlobalSearchScope globalSearchScope) {
-        List<RestServiceItem> itemList = new ArrayList<>();
-
-//        for (PathMappingAnnotation supportedAnnotation : JaxrsPathAnnotation.values()) {
-
-// 标注了 jaxrs Path 注解的类
-//            Collection<PsiAnnotation> psiAnnotations = JavaAnnotationIndex.getInstance().get(supportedAnnotation.getShortName(), project, globalSearchScope);
-            Collection<PsiAnnotation> psiAnnotations = JavaAnnotationIndex.getInstance().get(JaxrsPathAnnotation.PATH.getShortName(), project, globalSearchScope);
-
-            for (PsiAnnotation psiAnnotation : psiAnnotations) {
-                PsiModifierList psiModifierList = (PsiModifierList) psiAnnotation.getParent();
-                PsiElement psiElement = psiModifierList.getParent();
-
-                if (!(psiElement instanceof PsiClass)) continue;
-
-                PsiClass psiClass = (PsiClass) psiElement;
-                PsiMethod[] psiMethods = psiClass.getMethods();
-
-                if (psiMethods == null) {
-                    continue;
+        List<RestServiceItem> items = new ArrayList<>();
+        Collection<PsiAnnotation> annotations = JavaAnnotationIndex.getInstance()
+                .get(JaxrsPathAnnotation.PATH.getShortName(), project, globalSearchScope);
+        for (PsiAnnotation annotation : annotations) {
+            ProgressManager.checkCanceled();
+            if (!(annotation.getParent() instanceof PsiModifierList modifiers)
+                    || !(modifiers.getParent() instanceof PsiClass controller)
+                    || !acceptsController(controller)
+                    || !JaxrsPathAnnotation.PATH.getQualifiedName().equals(annotation.getQualifiedName())) continue;
+            String base = JaxrsAnnotationHelper.getClassUriPath(controller);
+            for (PsiMethod method : controller.getMethods()) {
+                ProgressManager.checkCanceled();
+                for (RequestPath path : JaxrsAnnotationHelper.getRequestPaths(method)) {
+                    items.add(createRestServiceItem(method, base, path));
                 }
-
-//                psiMethodList.addAll(Arrays.asList(psiMethods));
-
-                String classUriPath = JaxrsAnnotationHelper.getClassUriPath(psiClass);
-
-                for (PsiMethod psiMethod : psiMethods) {
-                    RequestPath[] methodUriPaths = JaxrsAnnotationHelper.getRequestPaths(psiMethod);
-
-                    for (RequestPath methodUriPath : methodUriPaths) {
-                        RestServiceItem item = createRestServiceItem(psiMethod, classUriPath, methodUriPath);
-                        itemList.add(item);
-                    }
-                }
-
             }
-//        }
-
-
-        return itemList;
+        }
+        return items;
     }
 }

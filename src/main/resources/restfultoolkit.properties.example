@@ -1,0 +1,16 @@
+# RestfulToolkit-air | .restfultoolkit.properties | UTF-8
+# Save at the project root, then search again. Refresh the service tree separately.
+# 逗号分隔，区分大小写。留空表示不限，排除规则优先。
+# 用 IDEA 模块名，* 匹配任意字符。可只设置 modules.exclude。
+modules.include=
+modules.exclude=
+# Example
+# modules.include=app-*,orders*
+# modules.exclude=*-test,*.test,*-demo,legacy-*
+
+# 填写 Java 或 Kotlin 声明的包名，自动包含子包，支持点或正斜杠。
+packages.include=
+packages.exclude=
+# Example
+# packages.include=com.example.orders,com/example/inventory
+# packages.exclude=com.example.orders.legacy,com.example.inventory.internal

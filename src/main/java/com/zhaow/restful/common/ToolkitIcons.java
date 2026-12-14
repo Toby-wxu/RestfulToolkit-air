@@ -37,14 +37,14 @@ public class ToolkitIcons {
     }
 
     // public static final Icon MODULE = AllIcons.Modules.ModulesNode; // 16x16
-    public static final Icon MODULE = AllIcons.Nodes.ModuleGroup; // 16x16
+    public static final Icon MODULE = IconLoader.getIcon("/icons/modules.svg", ToolkitIcons.class); // 16x16
     public static final Icon Refresh = AllIcons.Actions.Refresh; // 16x16
 //    public static final Icon SERVICE = IconLoader.getIcon("/icons/service.png"); // 16x16
 
 //    public static final Icon SERVICE = IconLoader.getIcon("/icons/s1.png"); // 16x16
 //    public static final Icon SERVICE = IconLoader.getIcon("/icons/s2.png"); // 16x16
 //    public static final Icon SERVICE = IconLoader.getIcon("/icons/s3.png"); // 16x16
-    public static final Icon SERVICE = IconLoader.getIcon("/icons/service.png",ToolkitIcons.class); // 16x16
+    public static final Icon SERVICE = IconLoader.getIcon("/icons/source.svg", ToolkitIcons.class); // 16x16
 
 
 }
